@@ -1,146 +1,170 @@
-# API REST de Usuarios con Go, Gin y SQLite 🚀
+# API REST de Usuarios y Ciudades con Go, Gin, PostgreSQL y Redis (Dockerizado) 🚀
 
-Este es un proyecto educativo diseñado para principiantes en Go (Golang). En esta guía aprenderás a configurar, ejecutar y probar una API REST básica utilizando el framework **Gin** y la base de datos **SQLite** a través del ORM **GORM**.
-
-## 🛠️ Tecnologías Utilizadas
-
-- **Go (Golang)**: El lenguaje de programación principal.
-- **Gin Web Framework**: Un framework HTTP rápido y minimalista para Go.
-- **GORM**: Un ORM (Object-Relational Mapping) fantástico para Go que facilita interactuar con bases de datos como si fuesen objetos nativos.
-- **SQLite**: Una base de datos ligera que no requiere instalación de servidor, ya que guarda todos los datos en un archivo local (`users.db`).
-- **Bcrypt**: Librería de encriptación utilizada para proteger las contraseñas de los usuarios mediante hashing.
+Este es un proyecto educativo diseñado para enseñar cómo evolucionar una API básica hacia una arquitectura moderna y escalable. En esta versión aprenderás a conectar tu aplicación de Go a una base de datos relacional **PostgreSQL**, implementar una capa de almacenamiento en caché de alto rendimiento usando **Redis**, y orquestar todo utilizando **Docker** y **Docker Compose**.
 
 ---
 
-## 📋 Requisitos Previos
+## 🛠️ Tecnologías Incorporadas
 
-Asegúrate de tener instalado **Go** en tu máquina. Puedes verificarlo abriendo una terminal y ejecutando:
-```bash
-go version
+- **Docker**: Plataforma que permite empaquetar una aplicación con todas sus dependencias en una "caja" (contenedor). Esto garantiza que la aplicación funcione exactamente igual en cualquier máquina (desarrollo, testing, producción) sin necesidad de instalar Go, Postgres o Redis directamente en tu sistema.
+- **Docker Compose**: Herramienta de Docker para definir y correr aplicaciones multi-contenedor. Permite configurar y levantar la API de Go, la base de datos Postgres y el caché Redis juntos con un solo comando.
+- **PostgreSQL**: Una base de datos relacional robusta, potente y de nivel de producción que reemplaza a la base de datos SQLite embebida de la versión anterior.
+- **Redis (REmote DIctionary Server)**: Motor de base de datos en memoria sumamente rápido. Se utiliza aquí como una capa de **caché** para almacenar la información de las ciudades que se consultan frecuentemente, reduciendo la carga sobre PostgreSQL y mejorando los tiempos de respuesta.
+- **Patrón Cache-Aside (Caché Lateral)**: Estrategia de caché utilizada para el modelo de ciudades:
+  1. El cliente pide una ciudad por ID.
+  2. La aplicación verifica si está en Redis (**Cache Hit**). Si está, la devuelve de inmediato en milisegundos.
+  3. Si no está en Redis (**Cache Miss**), la aplicación consulta PostgreSQL, guarda el resultado en Redis para futuras peticiones con un tiempo de expiración (TTL), y la retorna.
+  4. Cuando se crea una nueva ciudad, se invalida el caché del listado general para mantener la coherencia de datos.
+
+---
+
+## 📂 Estructura Actualizada del Proyecto
+
+```text
+learn-go-gin-api/
+├── config/            # Configuraciones globales y conexiones
+│   ├── db.go          # Configuración y conexión de PostgreSQL con GORM
+│   └── redis.go       # Configuración y conexión de Redis
+├── models/            # Entidades y tablas de la Base de Datos
+│   ├── user.go        # Esquema de la tabla de usuarios
+│   └── city.go        # Esquema de la tabla de ciudades (NUEVO)
+├── dtos/              # Data Transfer Objects (Validación de entrada)
+│   ├── user_dto.go    # Validaciones obligatorias de usuario
+│   └── city_dto.go    # Validaciones obligatorias de ciudad (NUEVO)
+├── handlers/          # Controladores (Lógica de negocio y rutas)
+│   ├── user_handler.go# Lógica de usuarios
+│   └── city_handler.go# Lógica de ciudades con lectura/escritura en caché Redis (NUEVO)
+├── routes/            # Registro de enrutamiento
+│   └── routes.go      # Endpoints HTTP (/users y /ciudades)
+├── utils/             # Funciones utilitarias
+│   └── bcrypt.go      # Encriptación de contraseñas
+├── Dockerfile         # Receta para construir la imagen del contenedor de la API (NUEVO)
+├── docker-compose.yml # Orquestación de contenedores (API, Postgres, Redis) (NUEVO)
+├── main.go            # Inicializa Postgres, Redis, Gin y levanta la API
+└── README.md          # Documentación del proyecto
 ```
-Si no lo tienes instalado, puedes descargarlo desde el [sitio oficial de Go](https://go.dev/dl/).
 
 ---
 
-## 🚀 Cómo Ejecutar el Proyecto
+## 🚀 Cómo Ejecutar el Proyecto con Docker Compose
 
-Sigue estos sencillos pasos en tu terminal:
+La gran ventaja de usar Docker es que **no necesitas tener instalado Go, PostgreSQL ni Redis en tu computadora local**. Docker se encarga de todo.
 
-1. **Descargar e instalar dependencias:**
-   Ejecuta el siguiente comando para asegurarte de tener todos los paquetes necesarios descargados localmente:
+### Requisitos Previos:
+- Tener instalado **Docker** y **Docker Desktop** (que incluye Docker Compose). Puedes descargarlo desde [Docker Official Site](https://www.docker.com/products/docker-desktop/).
+
+### Pasos para iniciar:
+
+1. **Construir y levantar los contenedores:**
+   Abre una terminal en la raíz del proyecto y ejecuta:
    ```bash
-   go mod tidy
+   docker compose up --build
    ```
+   *Este comando descargará las imágenes oficiales de PostgreSQL y Redis, compilará la aplicación Go usando el `Dockerfile` en una imagen ligera, y creará una red interna para que se comuniquen entre sí.*
 
-2. **Iniciar el servidor:**
-   Ejecuta el archivo principal `main.go`:
+2. **Verificar que todo esté corriendo:**
+   Una vez que termine la construcción, verás mensajes en consola de Postgres, Redis y finalmente el log de Gin indicando:
+   `[GIN-debug] Listening and serving HTTP on :8080`
+
+3. **Apagar los servicios:**
+   Para detener los contenedores sin perder tus datos persistentes, pulsa `Ctrl + C` en la terminal o corre:
    ```bash
-   go run main.go
+   docker compose down
    ```
-   *Verás unos logs en la consola que indican que SQLite se inicializó con éxito y que el servidor está escuchando en el puerto `8080` (ej: `[GIN-debug] Listening and serving HTTP on :8080`).*
 
 ---
 
-## 🧪 Cómo Probar la API
+## 🧪 Cómo Probar la API y Verificar la Caché de Redis
 
-Puedes probar los endpoints de la API utilizando herramientas como **Postman**, **Insomnia**, o directamente desde tu terminal usando `curl`.
+Puedes realizar peticiones utilizando herramientas como Postman o mediante comandos `curl` en otra terminal.
 
-### 1. Crear un Usuario (POST)
+### 1. Crear una Ciudad (POST)
+Crea una nueva ciudad en la base de datos. Esto también borrará la caché de la lista de ciudades para evitar datos obsoletos.
 
-Envía una petición `POST` al endpoint `/users` con un cuerpo en formato JSON que contenga los 4 atributos requeridos:
-- `username`: Nombre de usuario (mínimo 3 caracteres).
-- `email`: Correo electrónico (debe tener formato de email válido).
-- `password`: Contraseña (mínimo 6 caracteres).
-- `age`: Edad (entero mayor o igual a 0).
+```bash
+curl -X POST http://localhost:8080/ciudades \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Bogota",
+    "country": "Colombia"
+  }'
+```
 
-#### Comando `curl` para probar:
+*Respuesta esperada (HTTP 201 Created):*
+```json
+{
+  "id": 1,
+  "name": "Bogota",
+  "country": "Colombia"
+}
+```
+
+---
+
+### 2. Obtener una Ciudad por ID con Caché (GET)
+Aquí es donde podemos probar el funcionamiento del caché Redis.
+
+#### Petición:
+```bash
+curl -i http://localhost:8080/ciudades/1
+```
+
+*Analiza las cabeceras de respuesta:*
+- **Primera vez (Cache Miss - Fallo de Caché):**
+  La API tiene que ir a buscar la ciudad a PostgreSQL. Responderá con HTTP 200 y verás la cabecera personalizada:
+  `X-Cache: MISS`
+- **Segunda vez (Cache Hit - Acierto de Caché):**
+  Si repites la petición inmediatamente después, la API tomará los datos directamente desde Redis en memoria. Responderá instantáneamente con la cabecera:
+  `X-Cache: HIT`
+
+---
+
+### 3. Listar Todas las Ciudades con Caché (GET)
+Este endpoint también guarda temporalmente la lista completa en la clave de Redis `cities:all` durante 5 minutos para evitar consultas masivas a PostgreSQL.
+
+```bash
+curl -i http://localhost:8080/ciudades
+```
+
+---
+
+### 4. Crear y Listar Usuarios (POST/GET)
+Los endpoints originales de usuarios ahora interactúan de manera transparente con PostgreSQL.
+
+**Crear Usuario:**
 ```bash
 curl -X POST http://localhost:8080/users \
   -H "Content-Type: application/json" \
   -d '{
-    "username": "juan_perez",
-    "email": "juan@example.com",
-    "password": "miSuperPasswordSegura123",
-    "age": 25
+    "username": "docker_user",
+    "email": "docker@example.com",
+    "password": "miPasswordSegura",
+    "age": 30
   }'
 ```
 
-#### Respuesta esperada (HTTP 201 Created):
-```json
-{
-  "id": 1,
-  "username": "juan_perez",
-  "email": "juan@example.com",
-  "age": 25
-}
-```
-> [!NOTE]
-> Nota que la contraseña **no** se devuelve en la respuesta JSON (gracias a la etiqueta `json:"-"` en nuestro código). Esto protege la información sensible del usuario. En la base de datos se guarda encriptada de forma segura usando **bcrypt**.
-
----
-
-### 2. Listar Usuarios (GET)
-
-Para comprobar que los usuarios realmente se han guardado en la base de datos SQLite, puedes realizar una petición `GET` a `/users`.
-
-#### Comando `curl` para probar:
+**Listar Usuarios:**
 ```bash
 curl http://localhost:8080/users
 ```
 
-#### Respuesta esperada (HTTP 200 OK):
-```json
-[
-  {
-    "id": 1,
-    "username": "juan_perez",
-    "email": "juan@example.com",
-    "age": 25
-  }
-]
-```
-
 ---
 
-## 📂 Estructura del Proyecto (Arquitectura Profesional por Capas)
+## 🔍 Inspeccionar los Datos en Redis (Opcional)
 
-Esta API está organizada siguiendo un patrón de diseño por capas que desacopla las responsabilidades del software. A continuación, se detalla la estructura y el propósito de cada directorio:
+Si deseas verificar físicamente qué datos se están guardando en Redis mientras pruebas la API, puedes entrar a la línea de comandos de Redis que corre dentro de su respectivo contenedor:
 
-```text
-learn-go-gin-api/
-├── config/            # Configuraciones globales y conexiones (Base de Datos, etc.)
-│   └── db.go          # Configuración y conexión de SQLite con GORM
-├── models/            # Definición de tablas y entidades de la Base de Datos
-│   └── user.go        # Esquema del usuario en GORM
-├── dtos/              # Data Transfer Objects (Estructuras de validación de entrada)
-│   └── user_dto.go    # Validaciones obligatorias de registro de usuario
-├── handlers/          # Controladores (Reciben peticiones HTTP, validan y llaman a la DB)
-│   └── user_handler.go# Manejadores CreateUser y GetUsers con Inyección de Dependencias
-├── routes/            # Configuración de Endpoints y enrutamiento
-│   └── routes.go      # Registro de endpoints HTTP vinculados a los Handlers
-├── utils/             # Utilidades y funciones auxiliares reutilizables
-│   └── bcrypt.go      # Hashing y validación de contraseñas de seguridad
-├── main.go            # Bootstrapping (Punto de entrada que conecta todo y enciende el servidor)
-└── go.mod             # Declaración de dependencias del módulo Go
-```
-
-### Explicación de los Componentes Clave:
-
-1. **Inyección de Dependencias (Handlers)**:
-   En un entorno profesional, evitamos el uso de variables globales para la base de datos ya que dificultan las pruebas unitarias. Por ello, los manejadores en `handlers/user_handler.go` se agrupan en una estructura:
-   ```go
-   type UserHandler struct {
-       DB *gorm.DB
-   }
+1. Ejecuta:
+   ```bash
+   docker compose exec cache redis-cli
    ```
-   Esto nos permite "inyectar" la base de datos al inicializar la aplicación.
-
-2. **Data Transfer Objects (`dtos`)**:
-   Separamos el modelo de datos de la base de datos (`models.User`) de la estructura que recibe los datos del cliente (`dtos.CreateUserDTO`). Esto evita que un atacante intente inyectar valores no autorizados (como un campo `ID` autogenerado o privilegios de administrador).
-
-3. **Capa de Rutas (`routes`)**:
-   El archivo `routes.go` centraliza la asignación de rutas. Esto permite tener un `main.go` limpio y facilita añadir middleware de seguridad o autenticación en el futuro a grupos enteros de rutas.
-
-4. **Encriptación Segura (`utils`)**:
-   El paquete `utils` encapsula la lógica compleja de `bcrypt`. De esta forma, si el día de mañana se cambia el algoritmo de encriptación (por ejemplo, a Argon2), solo deberás modificar este archivo.
-
+2. Dentro del cli de Redis, busca todas las llaves almacenadas ejecutando:
+   ```text
+   KEYS *
+   ```
+   *Deberías ver llaves como `"city:1"` o `"cities:all"`.*
+3. Obtén el valor de una de las llaves (los guardamos como strings JSON):
+   ```text
+   GET city:1
+   ```
+4. Sal del cli escribiendo `exit`.

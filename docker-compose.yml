@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  # Servicio 1: Base de Datos Relacional (PostgreSQL)
+  db:
+    image: postgres:15-alpine
+    container_name: postgres_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: gin_db
+    ports:
+      - "5432:5432"
+    volumes:
+      # Volumen persistente para que los datos no se pierdan al apagar los contenedores.
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Verificamos si PostgreSQL ya está aceptando conexiones.
+      # Esto previene que la aplicación de Go intente conectarse antes de tiempo y falle al arrancar.
+      test: ["CMD-SHELL", "pg_isready -U postgres -d gin_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Servicio 2: Servidor de Caché (Redis)
+  cache:
+    image: redis:7-alpine
+    container_name: redis_cache
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      # Volumen opcional para persistir la caché si se desea, aunque por defecto la caché es volátil.
+      - redis_data:/data
+    healthcheck:
+      # Comprobamos que Redis responda al comando PING.
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Servicio 3: Aplicación Web API en Go (Gin)
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: go_gin_api
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      # Configuramos las credenciales para conectar a Postgres y Redis.
+      # Los hosts 'db' y 'cache' se resuelven automáticamente a los contenedores correspondientes por la red interna de Docker.
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=gin_db
+      - DB_SSLMODE=disable
+      - REDIS_HOST=cache
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=
+      - REDIS_DB=0
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
